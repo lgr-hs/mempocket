@@ -1,0 +1,219 @@
+import Database from "better-sqlite3";
+import { closeSync, mkdirSync, openSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { dirname, join, resolve } from "node:path";
+import { rank, words } from "./search.js";
+
+export interface Memory {
+  id: number;
+  user_id: string;
+  text: string;
+  tags: string[];
+  metadata: Record<string, unknown>;
+  importance: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface RememberInput {
+  user_id: string;
+  text: string;
+  tags?: string[];
+  metadata?: Record<string, unknown>;
+  importance?: number;
+}
+
+export type ForgetTarget = { memory_id: number } | { query: string } | { tag: string };
+
+type Row = Omit<Memory, "tags" | "metadata"> & { tags: string; metadata: string };
+
+const toMemory = (row: Row): Memory => ({
+  ...row,
+  tags: JSON.parse(row.tags),
+  metadata: JSON.parse(row.metadata),
+});
+
+/** MEMPOCKET_DB if set (a leading ~ is expanded), otherwise ~/.mempocket/mempocket.db. */
+export function resolveDbPath(configured?: string): string {
+  const path = configured?.trim();
+  if (!path) return join(homedir(), ".mempocket", "mempocket.db");
+  if (path === ":memory:") return path;
+  return resolve(path.replace(/^~(?=[/\\])/, () => homedir()));
+}
+
+export class MemoryStore {
+  private readonly db: Database.Database;
+
+  constructor(private readonly path: string) {
+    if (path !== ":memory:") {
+      // Memories are personal data: new folders and files are readable by their owner only.
+      mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
+      closeSync(openSync(path, "a", 0o600));
+    }
+    this.db = new Database(path);
+    // Several MCP clients may share the file, so wait for locks instead of failing.
+    this.db.pragma("busy_timeout = 5000");
+    // Overwrite deleted rows with zeros, so forgotten text does not linger in the file.
+    this.db.pragma("secure_delete = ON");
+    this.db.transaction(() => this.migrate()).immediate();
+  }
+
+  private migrate(): void {
+    this.db.exec(`
+      CREATE TABLE IF NOT EXISTS memories (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        user_id TEXT NOT NULL,
+        text TEXT NOT NULL,
+        tags TEXT NOT NULL DEFAULT '[]',
+        metadata TEXT NOT NULL DEFAULT '{}',
+        importance INTEGER NOT NULL DEFAULT 3,
+        created_at TEXT NOT NULL,
+        updated_at TEXT NOT NULL
+      );
+    `);
+    // Databases created by the original prototype lack these two columns.
+    const columns = this.db.pragma("table_info(memories)") as Array<{ name: string }>;
+    const has = (name: string) => columns.some((column) => column.name === name);
+    if (!has("metadata")) {
+      this.db.exec("ALTER TABLE memories ADD COLUMN metadata TEXT NOT NULL DEFAULT '{}'");
+    }
+    if (!has("updated_at")) {
+      this.db.exec(`
+        ALTER TABLE memories ADD COLUMN updated_at TEXT NOT NULL DEFAULT '';
+        UPDATE memories SET created_at = strftime('%Y-%m-%dT%H:%M:%fZ', created_at);
+        UPDATE memories SET updated_at = created_at;
+      `);
+    }
+    this.db.exec(`
+      CREATE INDEX IF NOT EXISTS idx_memories_user ON memories(user_id);
+      CREATE INDEX IF NOT EXISTS idx_memories_user_created ON memories(user_id, created_at);
+    `);
+  }
+
+  /**
+   * Saves a memory. If this user already has one with exactly the same text, that
+   * memory is updated (only the fields provided) instead of being duplicated.
+   */
+  remember(input: RememberInput): { created: boolean; memory: Memory } {
+    return this.db
+      .transaction(() => {
+        const now = new Date().toISOString();
+        const existing = this.db
+          .prepare("SELECT * FROM memories WHERE user_id = ? AND text = ?")
+          .get(input.user_id, input.text) as Row | undefined;
+        const previous = existing && toMemory(existing);
+        const tags = JSON.stringify([...new Set(input.tags ?? previous?.tags ?? [])]);
+        const metadata = JSON.stringify(input.metadata ?? previous?.metadata ?? {});
+        const importance = input.importance ?? previous?.importance ?? 3;
+
+        const row = previous
+          ? this.db
+              .prepare(
+                `UPDATE memories SET tags = ?, metadata = ?, importance = ?, updated_at = ?
+                 WHERE id = ? RETURNING *`,
+              )
+              .get(tags, metadata, importance, now, previous.id)
+          : this.db
+              .prepare(
+                `INSERT INTO memories (user_id, text, tags, metadata, importance, created_at, updated_at)
+                 VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *`,
+              )
+              .get(input.user_id, input.text, tags, metadata, importance, now, now);
+        return { created: !previous, memory: toMemory(row as Row) };
+      })
+      .immediate();
+  }
+
+  recall(userId: string, query: string, limit: number): Array<Memory & { score: number }> {
+    return rank(this.all(userId), query).slice(0, limit);
+  }
+
+  /**
+   * Deletes by id, by tag, or by query. A query deletes only memories that contain
+   * every word of it as a whole word, which is deliberately stricter than recall.
+   */
+  forget(userId: string, target: ForgetTarget): Memory[] {
+    return this.db
+      .transaction(() => {
+        const doomed = this.all(userId).filter((memory) => {
+          if ("memory_id" in target) return memory.id === target.memory_id;
+          if ("tag" in target) return memory.tags.includes(target.tag);
+          const present = new Set(words([memory.text, ...memory.tags].join(" ")));
+          const wanted = words(target.query);
+          return wanted.length > 0 && wanted.every((word) => present.has(word));
+        });
+        const remove = this.db.prepare("DELETE FROM memories WHERE id = ?");
+        for (const memory of doomed) remove.run(memory.id);
+        return doomed;
+      })
+      .immediate();
+  }
+
+  list(userId: string, limit: number, offset: number): { total: number; memories: Memory[] } {
+    const { total } = this.db
+      .prepare("SELECT COUNT(*) AS total FROM memories WHERE user_id = ?")
+      .get(userId) as { total: number };
+    const rows = this.db
+      .prepare(
+        `SELECT * FROM memories WHERE user_id = ?
+         ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`,
+      )
+      .all(userId, limit, offset) as Row[];
+    return { total, memories: rows.map(toMemory) };
+  }
+
+  stats(userId: string) {
+    const totals = this.db
+      .prepare(
+        `SELECT COUNT(*) AS total, MIN(created_at) AS oldest_created_at,
+                MAX(created_at) AS newest_created_at, MAX(updated_at) AS last_updated_at
+         FROM memories WHERE user_id = ?`,
+      )
+      .get(userId) as {
+      total: number;
+      oldest_created_at: string | null;
+      newest_created_at: string | null;
+      last_updated_at: string | null;
+    };
+    const by_tag = this.db
+      .prepare(
+        `SELECT tag.value AS tag, COUNT(*) AS count
+         FROM memories, json_each(memories.tags) AS tag
+         WHERE user_id = ? GROUP BY tag.value ORDER BY count DESC, tag.value`,
+      )
+      .all(userId) as Array<{ tag: string; count: number }>;
+    return { ...totals, by_tag };
+  }
+
+  /** Writes memories to a new JSON file beside the database. No userId means everyone. */
+  exportToFile(userId?: string): { file: string; count: number } {
+    const memories = this.all(userId);
+    const exported_at = new Date().toISOString();
+    const folder = this.path === ":memory:" ? process.cwd() : dirname(this.path);
+    const file = join(folder, `mempocket-export-${exported_at.replace(/[:.]/g, "-")}.json`);
+    const content = { format: "mempocket-export", version: 1, exported_at, count: memories.length, memories };
+    writeFileSync(file, JSON.stringify(content, null, 2) + "\n", { mode: 0o600, flag: "wx" });
+    return { file, count: memories.length };
+  }
+
+  /** Permanently deletes everything about one user. No userId means everyone. */
+  deleteAll(userId?: string): number {
+    const statement =
+      userId === undefined
+        ? this.db.prepare("DELETE FROM memories").run()
+        : this.db.prepare("DELETE FROM memories WHERE user_id = ?").run(userId);
+    return statement.changes;
+  }
+
+  close(): void {
+    this.db.close();
+  }
+
+  private all(userId?: string): Memory[] {
+    const rows =
+      userId === undefined
+        ? this.db.prepare("SELECT * FROM memories ORDER BY id").all()
+        : this.db.prepare("SELECT * FROM memories WHERE user_id = ? ORDER BY id").all(userId);
+    return (rows as Row[]).map(toMemory);
+  }
+}

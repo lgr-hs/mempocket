@@ -1,0 +1,48 @@
+{
+  "name": "mempocket",
+  "version": "0.1.0",
+  "description": "Persistent memory for AI agents via MCP. Local-first, privacy-first, open source.",
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "ai-agents",
+    "memory",
+    "sqlite",
+    "privacy",
+    "gdpr",
+    "claude",
+    "cursor"
+  ],
+  "license": "MIT",
+  "author": "Lilia Grasso",
+  "type": "module",
+  "bin": {
+    "mempocket": "dist/index.js"
+  },
+  "files": [
+    "dist"
+  ],
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsx src/index.ts",
+    "start": "node dist/index.js",
+    "test": "npm run build && vitest run",
+    "prepublishOnly": "npm test"
+  },
+  "dependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.3",
+    "better-sqlite3": "^13.2.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/better-sqlite3": "^9.6.0",
+    "@types/node": "^22.20.8",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vitest": "^5.1.2"
+  }
+}
