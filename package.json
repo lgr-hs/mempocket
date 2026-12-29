@@ -1,6 +1,7 @@
 {
   "name": "mempocket",
-  "version": "0.1.0",
+  "mcpName": "io.github.lgr-hs/mempocket",
+  "version": "1.0.0",
   "description": "Persistent memory for AI agents via MCP. Local-first, privacy-first, open source.",
   "keywords": [
     "mcp",
