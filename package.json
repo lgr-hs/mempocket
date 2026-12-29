@@ -1,21 +1,3 @@
-
-
-Skip to content
-Using Gmail with screen readers
-1 of 24,138
-MemPocket — package.json completo
-Inbox
-
-liliagrassosayu@gmail.com
-Attachments
-16:03 (4 minutes ago)
-to me
-
-Olá Lilia, em anexo o package.json completo do MemPocket (com homepage, repository e bugs), pronto a substituir na pasta do projeto antes de npm publish. — Muse
- One attachment
-  •  Scanned by Gmail
-package.json
-100%
 {
   "name": "mempocket",
   "version": "0.1.0",
