@@ -3,6 +3,7 @@ import { closeSync, mkdirSync, openSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { rank, words } from "./search.js";
+import { cosine, type Embedder } from "./embeddings.js";
 
 export interface Memory {
   id: number;
@@ -27,7 +28,8 @@ export type ForgetTarget = { memory_id: number } | { query: string } | { tag: st
 
 type Row = Omit<Memory, "tags" | "metadata"> & { tags: string; metadata: string };
 
-const toMemory = (row: Row): Memory => ({
+type Indexed = Row & { embedding: Buffer | null; embedding_model: string | null };
+const toMemory = ({ embedding, embedding_model, ...row }: Indexed): Memory => ({
   ...row,
   tags: JSON.parse(row.tags),
   metadata: JSON.parse(row.metadata),
@@ -44,7 +46,7 @@ export function resolveDbPath(configured?: string): string {
 export class MemoryStore {
   private readonly db: Database.Database;
 
-  constructor(private readonly path: string) {
+  constructor(private readonly path: string, private readonly model?: Embedder) {
     if (path !== ":memory:") {
       // Memories are personal data: new folders and files are readable by their owner only.
       mkdirSync(dirname(path), { recursive: true, mode: 0o700 });
@@ -74,6 +76,8 @@ export class MemoryStore {
     // Databases created by the original prototype lack these two columns.
     const columns = this.db.pragma("table_info(memories)") as Array<{ name: string }>;
     const has = (name: string) => columns.some((column) => column.name === name);
+    if (!has("embedding")) this.db.exec("ALTER TABLE memories ADD COLUMN embedding BLOB");
+    if (!has("embedding_model")) this.db.exec("ALTER TABLE memories ADD COLUMN embedding_model TEXT");
     if (!has("metadata")) {
       this.db.exec("ALTER TABLE memories ADD COLUMN metadata TEXT NOT NULL DEFAULT '{}'");
     }
@@ -94,13 +98,17 @@ export class MemoryStore {
    * Saves a memory. If this user already has one with exactly the same text, that
    * memory is updated (only the fields provided) instead of being duplicated.
    */
-  remember(input: RememberInput): { created: boolean; memory: Memory } {
+  async remember(input: RememberInput): Promise<{ created: boolean; memory: Memory }> {
+    const known = this.model && this.db.prepare(
+      "SELECT 1 FROM memories WHERE user_id=? AND text=? AND embedding_model=? AND embedding IS NOT NULL"
+    ).get(input.user_id, input.text, this.model.id);
+    const vector = known ? null : await this.encode(input.text);
     return this.db
       .transaction(() => {
         const now = new Date().toISOString();
         const existing = this.db
           .prepare("SELECT * FROM memories WHERE user_id = ? AND text = ?")
-          .get(input.user_id, input.text) as Row | undefined;
+          .get(input.user_id, input.text) as Indexed | undefined;
         const previous = existing && toMemory(existing);
         const tags = JSON.stringify([...new Set(input.tags ?? previous?.tags ?? [])]);
         const metadata = JSON.stringify(input.metadata ?? previous?.metadata ?? {});
@@ -119,13 +127,56 @@ export class MemoryStore {
                  VALUES (?, ?, ?, ?, ?, ?, ?) RETURNING *`,
               )
               .get(input.user_id, input.text, tags, metadata, importance, now, now);
-        return { created: !previous, memory: toMemory(row as Row) };
+        const memory = toMemory(row as Indexed);
+        if (vector) this.index(memory.id, memory.text, vector);
+        return { created: !previous, memory };
       })
       .immediate();
   }
 
-  recall(userId: string, query: string, limit: number): Array<Memory & { score: number }> {
-    return rank(this.all(userId), query).slice(0, limit);
+  private warned = false;
+  private async encode(text: string) {
+    if (!this.model) return null;
+    try {
+      const v = await this.model.encode(text);
+      if (v.every(Number.isFinite) && v.some(n => n !== 0)) return v;
+    } catch { /* Never log input or provider errors containing private text. */ }
+    if (!this.warned) console.error("[mempocket] Local embedding unavailable; using keywords.");
+    this.warned = true;
+    return null;
+  }
+
+  private index(id: number, text: string, v: Float32Array) {
+    const blob = Buffer.alloc(v.length * 4);
+    v.forEach((n, i) => blob.writeFloatLE(n, i * 4));
+    return this.db.prepare("UPDATE memories SET embedding=?, embedding_model=? WHERE id=? AND text=?")
+      .run(blob, this.model!.id, id, text).changes;
+  }
+
+  async backfill() {
+    if (!this.model) throw new Error("Set MEMPOCKET_MODEL_DIR first");
+    let indexed = 0, failed = 0, cursor = -1;
+    const next = this.db.prepare(`SELECT id,text FROM memories WHERE id>?
+      AND (embedding IS NULL OR embedding_model IS NOT ?) ORDER BY id LIMIT 64`);
+    while (true) {
+      const batch = next.all(cursor, this.model.id) as Pick<Row,"id"|"text">[];
+      if (!batch.length) return { indexed, failed };
+      for (const row of batch) {
+        cursor = row.id;
+        const v = await this.encode(row.text);
+        if (v) indexed += this.index(row.id, row.text, v);
+        else failed++;
+      }
+    }
+  }
+
+  async recall(userId: string, query: string, limit: number) {
+    const q = await this.encode(query);
+    if (!q) return rank(this.all(userId), query).slice(0, limit);
+    const rows = this.db.prepare("SELECT * FROM memories WHERE user_id=? ORDER BY id").all(userId) as Indexed[];
+    const scores = rows.map(r => r.embedding && r.embedding_model === this.model?.id
+      ? cosine(q, r.embedding) : 0);
+    return rank(rows.map(toMemory), query, Date.now(), scores).slice(0, limit);
   }
 
   /**
@@ -158,7 +209,7 @@ export class MemoryStore {
         `SELECT * FROM memories WHERE user_id = ?
          ORDER BY created_at DESC, id DESC LIMIT ? OFFSET ?`,
       )
-      .all(userId, limit, offset) as Row[];
+      .all(userId, limit, offset) as Indexed[];
     return { total, memories: rows.map(toMemory) };
   }
 
@@ -214,6 +265,6 @@ export class MemoryStore {
       userId === undefined
         ? this.db.prepare("SELECT * FROM memories ORDER BY id").all()
         : this.db.prepare("SELECT * FROM memories WHERE user_id = ? ORDER BY id").all(userId);
-    return (rows as Row[]).map(toMemory);
+    return (rows as Indexed[]).map(toMemory);
   }
 }

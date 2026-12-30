@@ -1,4 +1,4 @@
-/** Keyword search helpers: no index, no embeddings, no network. */
+/** Hybrid ranking without network access. */
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const RECENCY_HALF_LIFE_DAYS = 30;
@@ -29,12 +29,13 @@ function matchStrength(term: string, candidateWords: Set<string>): number {
 /**
  * Ranks items by 80% keyword relevance and 20% recency.
  * Rare words count more than common ones, so "the" cannot outrank "espresso".
- * Items that match no query word are dropped. Equal scores fall back to importance.
+ * Strong semantic matches can add results. Importance breaks ties.
  */
 export function rank<T extends Searchable>(
   items: T[],
   query: string,
   now = Date.now(),
+  similarities: number[] = [],
 ): Array<T & { score: number }> {
   const terms = words(query);
   const matches = items.map((item) => {
@@ -50,10 +51,13 @@ export function rank<T extends Searchable>(
   return items
     .flatMap((item, i) => {
       const matched = matches[i].reduce((sum, strength, t) => sum + strength * weights[t], 0);
-      if (matched === 0) return [];
+      const similarity = similarities[i] ?? 0;
+      if (!totalWeight || (!matched && similarity < 0.30)) return [];
       const ageDays = Math.max(0, now - Date.parse(item.updated_at)) / DAY_MS;
       const recency = 0.5 ** (ageDays / RECENCY_HALF_LIFE_DAYS);
-      const score = RELEVANCE_WEIGHT * (matched / totalWeight) + RECENCY_WEIGHT * recency;
+      const lexical = matched / totalWeight;
+      const relevance = similarity >= 0.30 ? lexical + (1 - lexical) * 0.75 * similarity : lexical;
+      const score = RELEVANCE_WEIGHT * relevance + RECENCY_WEIGHT * recency;
       return [{ ...item, score: Number(score.toFixed(3)) }];
     })
     .sort(

@@ -160,7 +160,8 @@ node_modules/
 dist/
 *.db
 *.db-journal
+*.db-wal
+*.db-shm
 mempocket-export-*.json
 *.tgz
 .env
-

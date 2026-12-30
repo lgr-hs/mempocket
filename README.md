@@ -116,7 +116,7 @@ Agents decide for themselves when to use tools. For consistent results, add some
 | Tool | What it does | Inputs |
 |---|---|---|
 | `remember` | Store a memory. The same text again updates the existing one. | `text`, `tags?`, `metadata?`, `importance?` (1 to 5, default 3), `user_id?` |
-| `recall` | Search by keyword, ranked by relevance and recency | `query`, `limit?` (1 to 50, default 10), `user_id?` |
+| `recall` | Keyword search with optional local semantic ranking | `query`, `limit?` (1 to 50, default 10), `user_id?` |
 | `forget` | Delete by id, query or tag | exactly one of `memory_id`, `query`, `tag`; `user_id?` |
 | `list_memories` | See everything stored, newest first | `limit?` (1 to 200, default 50), `offset?`, `user_id?` |
 | `memory_stats` | Total, count per tag, oldest, newest and last updated dates | `user_id?` |
@@ -127,7 +127,25 @@ Agents decide for themselves when to use tools. For consistent results, add some
 
 ### How search works
 
-`recall` matches words, not meaning: searching for "food" will not find "pizza". It ignores case and accents and accepts partial words of three letters or more. The score is 80% relevance (how many of your words match, with rare words counting more) and 20% recency (halving every 30 days since the last update). `importance` breaks ties.
+By default, recall uses 80% keyword relevance and 20% recency (30-day half-life). With MiniLM enabled, "food" can find "I like pizza". Cosine similarities of at least 0.30 add up to 75% of the remaining relevance gap. This initial threshold is not a confidence estimate. Missing vectors or inference errors fall back to keywords. Importance breaks ties.
+
+### Optional free local semantic search (1.1 release candidate)
+
+For this unpublished build, use the source directory instead of npx mempocket. Back up your database with clients stopped before upgrading. The following Bash commands install the model separately from the MCP package. Installation requires internet; inference does not.
+
+```bash
+npm ci
+npm run build
+export MEMPOCKET_MODEL_DIR="$HOME/.mempocket/minilm"
+npm install --prefix "$MEMPOCKET_MODEL_DIR" --ignore-scripts --no-audit --no-fund @huggingface/tokenizers@0.3.0 onnxruntime-node@1.22.0 @xcidos/genesis-memory-model@0.1.0-alpha.1
+# Set MEMPOCKET_DB here if your client uses a custom database.
+node dist/index.js --backfill
+TEST_MODEL_DIR="$MEMPOCKET_MODEL_DIR" npm test
+```
+
+In your MCP client use command `node`, args containing the absolute path to the built `dist/index.js`, and env with the absolute MEMPOCKET_MODEL_DIR and your usual MEMPOCKET_DB. Use a trusted directory you control: Node loads executable dependencies from it. Restart the client. Remove MEMPOCKET_MODEL_DIR to disable inference. Existing vectors remain in the database until their memories are deleted. Run backfill again after saving with search disabled. It processes all profiles in that file, skips current vectors and preserves timestamps.
+
+MiniLM embeds the beginning of each text (up to 256 tokens including special tokens), not tags. Keyword search still covers the full text and tags. Ranking scans the selected profile, so benchmark large stores before deployment. Vectors are sensitive derived data; they stay out of tool responses and JSON exports.
 
 `forget` by query is stricter on purpose. It deletes only memories containing **every** word of the query as a whole word, and returns what it deleted.
 
@@ -152,11 +170,10 @@ npm test
 ## Roadmap
 
 - [x] v0.1: core memory tools, local SQLite storage, JSON export and full erasure
-- [ ] Semantic search with embeddings
+- [x] Optional offline semantic search with embeddings (1.1 candidate)
 - [ ] EU-hosted version with a dashboard for export and deletion
 - [ ] Memory verification: "is what my agent remembers still true?"
 
 ## License
 
 [MIT](LICENSE)
-

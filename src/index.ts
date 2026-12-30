@@ -9,12 +9,22 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { createServer } from "./server.js";
 import { MemoryStore, resolveDbPath } from "./store.js";
 
+import { localModel } from "./embeddings.js";
 const dbPath = resolveDbPath(process.env.MEMPOCKET_DB);
 
 try {
-  const store = new MemoryStore(dbPath);
+  const folder = process.env.MEMPOCKET_MODEL_DIR;
+  const store = new MemoryStore(dbPath, folder ? localModel(folder) : undefined);
+  if (process.argv.includes("--backfill")) {
+    try {
+      const result = await store.backfill();
+      console.error(result);
+      if (result.failed) process.exitCode = 1;
+    } finally { store.close(); }
+  } else {
   await createServer(store).connect(new StdioServerTransport());
   console.error(`[mempocket] MCP server ready on stdio. Database: ${dbPath}`);
+  }
 } catch (error) {
   const reason = error instanceof Error ? error.message : String(error);
   console.error(`[mempocket] Could not start with database ${dbPath}: ${reason}`);
