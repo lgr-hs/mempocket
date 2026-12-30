@@ -10,10 +10,10 @@ Your agent forgets everything between conversations. MemPocket fixes that: agent
 
 ## Install
 
-Requires [Node.js](https://nodejs.org) 22.12 or later.
+Requires [Node.js](https://nodejs.org) 22.12 or later. The examples below use [MemPocket 1.1.0 on npm](https://www.npmjs.com/package/mempocket/v/1.1.0). See the [GitHub release](https://github.com/lgr-hs/mempocket/releases/tag/v1.1.0) for release notes or the [official MCP Registry listing](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.lgr-hs%2Fmempocket/versions/1.1.0) for client metadata.
 
 ```bash
-npx mempocket
+npx -y mempocket@1.1.0
 ```
 
 This starts the server, which then waits silently for an MCP client on stdin. It is a quick way to check that it runs (press Ctrl+C to stop). In normal use your client starts it for you, as configured below.
@@ -27,7 +27,7 @@ Open **Settings → Developer → Edit Config** and add:
   "mcpServers": {
     "mempocket": {
       "command": "npx",
-      "args": ["-y", "mempocket"]
+      "args": ["-y", "mempocket@1.1.0"]
     }
   }
 }
@@ -50,7 +50,7 @@ Memories are stored in `~/.mempocket/mempocket.db`. Set `MEMPOCKET_DB` to use an
   "mcpServers": {
     "mempocket": {
       "command": "npx",
-      "args": ["-y", "mempocket"],
+      "args": ["-y", "mempocket@1.1.0"],
       "env": { "MEMPOCKET_DB": "~/Documents/my-memories.db" }
     }
   }
@@ -116,7 +116,7 @@ Agents decide for themselves when to use tools. For consistent results, add some
 | Tool | What it does | Inputs |
 |---|---|---|
 | `remember` | Store a memory. The same text again updates the existing one. | `text`, `tags?`, `metadata?`, `importance?` (1 to 5, default 3), `user_id?` |
-| `recall` | Search by keyword, ranked by relevance and recency | `query`, `limit?` (1 to 50, default 10), `user_id?` |
+| `recall` | Keyword search with optional local semantic ranking | `query`, `limit?` (1 to 50, default 10), `user_id?` |
 | `forget` | Delete by id, query or tag | exactly one of `memory_id`, `query`, `tag`; `user_id?` |
 | `list_memories` | See everything stored, newest first | `limit?` (1 to 200, default 50), `offset?`, `user_id?` |
 | `memory_stats` | Total, count per tag, oldest, newest and last updated dates | `user_id?` |
@@ -127,7 +127,22 @@ Agents decide for themselves when to use tools. For consistent results, add some
 
 ### How search works
 
-`recall` matches words, not meaning: searching for "food" will not find "pizza". It ignores case and accents and accepts partial words of three letters or more. The score is 80% relevance (how many of your words match, with rare words counting more) and 20% recency (halving every 30 days since the last update). `importance` breaks ties.
+By default, recall uses 80% keyword relevance and 20% recency (30-day half-life). With MiniLM enabled, "food" can find "I like pizza". Cosine similarities of at least 0.30 add up to 75% of the remaining relevance gap. This initial threshold is not a confidence estimate. Missing vectors or inference errors fall back to keywords. Importance breaks ties.
+
+### Optional free local semantic search (1.1.0)
+
+Back up your database with clients stopped before upgrading. The following Bash commands install the model separately from the MCP package. Installation requires internet; inference does not.
+
+```bash
+export MEMPOCKET_MODEL_DIR="$HOME/.mempocket/minilm"
+npm install --prefix "$MEMPOCKET_MODEL_DIR" --ignore-scripts --no-audit --no-fund @huggingface/tokenizers@0.3.0 onnxruntime-node@1.22.0 @xcidos/genesis-memory-model@0.1.0-alpha.1
+# Set MEMPOCKET_DB here if your client uses a custom database.
+npx -y mempocket@1.1.0 --backfill
+```
+
+In your MCP client use command `npx`, args `["-y", "mempocket@1.1.0"]`, and env with the absolute MEMPOCKET_MODEL_DIR and your usual MEMPOCKET_DB. Use a trusted directory you control: Node loads executable dependencies from it. Restart the client. Remove MEMPOCKET_MODEL_DIR to disable inference. Existing vectors remain in the database until their memories are deleted. Run backfill again after saving with search disabled. It processes all profiles in that file, skips current vectors and preserves timestamps.
+
+MiniLM embeds the beginning of each text (up to 256 tokens including special tokens), not tags. Keyword search still covers the full text and tags. Ranking scans the selected profile, so benchmark large stores before deployment. Vectors are sensitive derived data; they stay out of tool responses and JSON exports.
 
 `forget` by query is stricter on purpose. It deletes only memories containing **every** word of the query as a whole word, and returns what it deleted.
 
@@ -141,6 +156,8 @@ Agents decide for themselves when to use tools. For consistent results, add some
 
 ## Development
 
+To build the published 1.1.0 release from source, use the `v1.1.0` tag.
+
 ```bash
 npm install
 npm run build
@@ -152,7 +169,7 @@ npm test
 ## Roadmap
 
 - [x] v0.1: core memory tools, local SQLite storage, JSON export and full erasure
-- [x] Offline semantic search with local embeddings: shipped in the [v1.1.0-rc.1 source build](https://github.com/lgr-hs/mempocket/pull/1), not yet on npm.
+- [x] v1.1.0: offline semantic search with local embeddings and keyword fallback
 - [ ] EU-hosted version with a dashboard for export and deletion
 - [ ] Memory verification: "is what my agent remembers still true?"
 
