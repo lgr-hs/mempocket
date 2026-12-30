@@ -39,9 +39,9 @@ function resolveScope(input: { user_id?: string; all_users?: true }): string | u
 }
 
 /** Runs a tool, turning any exception into an MCP error result so the server stays up. */
-function respond(tool: string, run: () => unknown): CallToolResult {
+async function respond(tool: string, run: () => unknown): Promise<CallToolResult> {
   try {
-    return { content: [{ type: "text", text: JSON.stringify(run(), null, 2) }] };
+    return { content: [{ type: "text", text: JSON.stringify(await run(), null, 2) }] };
   } catch (error) {
     const reason = error instanceof Error ? error.message : String(error);
     if (!(error instanceof InputError)) console.error(`[mempocket] ${tool} failed: ${reason}`);
@@ -78,7 +78,7 @@ export function createServer(store: MemoryStore): McpServer {
     {
       description:
         "Search memories by keyword, ranked by relevance and recency. " +
-        "Matching is on words, not meaning, so use specific terms and try synonyms if nothing is found.",
+        "When the optional local model is enabled, related meanings can also match.",
       inputSchema: z.strictObject({
         user_id: userId,
         query: query.describe("Keywords to look for"),
@@ -87,7 +87,7 @@ export function createServer(store: MemoryStore): McpServer {
       annotations: { readOnlyHint: true, openWorldHint: false },
     },
     ({ user_id, query, limit }) =>
-      respond("recall", () => ({ memories: store.recall(user_id, query, limit) })),
+      respond("recall", async () => ({ memories: await store.recall(user_id, query, limit) })),
   );
 
   server.registerTool(
