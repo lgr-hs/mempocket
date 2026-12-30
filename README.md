@@ -185,7 +185,7 @@ npm test
 
 - [x] v0.1: core memory tools, local SQLite storage, JSON export and full erasure
 - [x] v1.1.0: offline semantic search with local embeddings and keyword fallback
-- [x] v1.1.1: one-command setup, model verification, automatic backfill and persistent settings
+- [x] [v1.1.1](https://github.com/lgr-hs/mempocket/releases/tag/v1.1.1) (released): one-command semantic search setup, model verification, automatic backfill and persistent settings
 - [ ] EU-hosted version with a dashboard for export and deletion
 - [ ] Memory verification: "is what my agent remembers still true?"
 
