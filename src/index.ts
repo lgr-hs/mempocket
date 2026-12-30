@@ -10,10 +10,17 @@ import { createServer } from "./server.js";
 import { MemoryStore, resolveDbPath } from "./store.js";
 
 import { localModel } from "./embeddings.js";
+import { disableSemantic, modelFolder, setupSemantic } from "./semantic-setup.js";
 const dbPath = resolveDbPath(process.env.MEMPOCKET_DB);
 
-try {
-  const folder = process.env.MEMPOCKET_MODEL_DIR;
+async function main() {
+  const args = process.argv.slice(2);
+  if (args.includes("--setup-semantic") || args.includes("--disable-semantic")) {
+    if (args.length !== 1) throw Error("Run one setup command at a time.");
+    if (args[0] === "--disable-semantic") return disableSemantic();
+    return setupSemantic(dbPath);
+  }
+  const folder = modelFolder();
   const store = new MemoryStore(dbPath, folder ? localModel(folder) : undefined);
   if (process.argv.includes("--backfill")) {
     try {
@@ -22,11 +29,15 @@ try {
       if (result.failed) process.exitCode = 1;
     } finally { store.close(); }
   } else {
-  await createServer(store).connect(new StdioServerTransport());
-  console.error(`[mempocket] MCP server ready on stdio. Database: ${dbPath}`);
+    await createServer(store).connect(new StdioServerTransport());
+    console.error(`[mempocket] MCP server ready on stdio. Database: ${dbPath}`);
   }
+}
+
+try {
+  await main();
 } catch (error) {
   const reason = error instanceof Error ? error.message : String(error);
-  console.error(`[mempocket] Could not start with database ${dbPath}: ${reason}`);
+  console.error(`[mempocket] Could not start or complete command: ${reason}`);
   process.exit(1);
 }

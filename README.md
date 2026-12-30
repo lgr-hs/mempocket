@@ -4,16 +4,16 @@
 
 Your agent forgets everything between conversations. MemPocket fixes that: agents store and recall memories through a few simple tools, and you stay in control. See everything, export everything, delete everything, at any time.
 
-- **Local first.** One SQLite file. No account, API key, telemetry or network calls.
+- **Local first.** One SQLite file. No account, API key or telemetry. Optional model setup downloads dependencies; searches run locally.
 - **Data rights built in.** Export (GDPR Art. 15 and 20) and full erasure (Art. 17) are tools, not support tickets.
 - **Works with MCP clients** that support local (stdio) servers, such as Claude Desktop and Cursor.
 
 ## Install
 
-Requires [Node.js](https://nodejs.org) 22.12 or later. The examples below use [MemPocket 1.1.0 on npm](https://www.npmjs.com/package/mempocket/v/1.1.0). See the [GitHub release](https://github.com/lgr-hs/mempocket/releases/tag/v1.1.0) for release notes or the [official MCP Registry listing](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.lgr-hs%2Fmempocket/versions/1.1.0) for client metadata.
+Requires [Node.js](https://nodejs.org) 22.12 or later. See [npm](https://www.npmjs.com/package/mempocket), [GitHub releases](https://github.com/lgr-hs/mempocket/releases) or the [official MCP Registry](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.lgr-hs%2Fmempocket/versions/latest). Version 1.1.1 adds [one-command semantic search](#one-command-semantic-search-111).
 
 ```bash
-npx -y mempocket@1.1.0
+npx -y mempocket@1.1.1
 ```
 
 This starts the server, which then waits silently for an MCP client on stdin. It is a quick way to check that it runs (press Ctrl+C to stop). In normal use your client starts it for you, as configured below.
@@ -27,7 +27,7 @@ Open **Settings → Developer → Edit Config** and add:
   "mcpServers": {
     "mempocket": {
       "command": "npx",
-      "args": ["-y", "mempocket@1.1.0"]
+      "args": ["-y", "mempocket@1.1.1"]
     }
   }
 }
@@ -50,7 +50,7 @@ Memories are stored in `~/.mempocket/mempocket.db`. Set `MEMPOCKET_DB` to use an
   "mcpServers": {
     "mempocket": {
       "command": "npx",
-      "args": ["-y", "mempocket@1.1.0"],
+      "args": ["-y", "mempocket@1.1.1"],
       "env": { "MEMPOCKET_DB": "~/Documents/my-memories.db" }
     }
   }
@@ -129,18 +129,21 @@ Agents decide for themselves when to use tools. For consistent results, add some
 
 By default, recall uses 80% keyword relevance and 20% recency (30-day half-life). With MiniLM enabled, "food" can find "I like pizza". Cosine similarities of at least 0.30 add up to 75% of the remaining relevance gap. This initial threshold is not a confidence estimate. Missing vectors or inference errors fall back to keywords. Importance breaks ties.
 
-### Optional free local semantic search (1.1.0)
+### One-command semantic search (1.1.1)
 
-Back up your database with clients stopped before upgrading. The following Bash commands install the model separately from the MCP package. Installation requires internet; inference does not.
+Stop MCP clients and back up your database first. If your client uses a custom `MEMPOCKET_DB`, set the same variable in your terminal. Run once as the same OS user who runs the client:
 
 ```bash
-export MEMPOCKET_MODEL_DIR="$HOME/.mempocket/minilm"
-npm install --prefix "$MEMPOCKET_MODEL_DIR" --ignore-scripts --no-audit --no-fund @huggingface/tokenizers@0.3.0 onnxruntime-node@1.22.0 @xcidos/genesis-memory-model@0.1.0-alpha.1
-# Set MEMPOCKET_DB here if your client uses a custom database.
-npx -y mempocket@1.1.0 --backfill
+npx mempocket@latest --setup-semantic
 ```
 
-In your MCP client use command `npx`, args `["-y", "mempocket@1.1.0"]`, and env with the absolute MEMPOCKET_MODEL_DIR and your usual MEMPOCKET_DB. Use a trusted directory you control: Node loads executable dependencies from it. Restart the client. Remove MEMPOCKET_MODEL_DIR to disable inference. Existing vectors remain in the database until their memories are deleted. Run backfill again after saving with search disabled. It processes all profiles in that file, skips current vectors and preserves timestamps.
+Setup downloads the pinned MiniLM model and CPU runtime using npm, tests that “food” finds “I like pizza” in a temporary in-memory database, and indexes all profiles in the selected database. Only after success does it enable semantic search in `~/.mempocket/semantic.json`. Restart your client with MemPocket 1.1.1 or newer. Do not put the setup flag in the client configuration.
+
+The setting applies to all databases opened by that OS user. To index an additional database, set `MEMPOCKET_DB` and run `npx mempocket@latest --backfill`. Rerunning setup reuses a working model and skips current vectors. Model inference runs locally; npx itself can still check the registry.
+
+To return to keyword search, run `npx mempocket@latest --disable-semantic` and restart your client. This keeps local model files and vectors for reuse. A manually configured `MEMPOCKET_MODEL_DIR` always takes priority: remove it from the client's environment to use managed settings. Use only trusted runtime directories.
+
+If installation or verification fails, correct the npm, disk space or platform issue and rerun setup. No new setting is activated on failure. A partially completed backfill can be resumed without rewriting memory timestamps.
 
 MiniLM embeds the beginning of each text (up to 256 tokens including special tokens), not tags. Keyword search still covers the full text and tags. Ranking scans the selected profile, so benchmark large stores before deployment. Vectors are sensitive derived data; they stay out of tool responses and JSON exports.
 
@@ -148,7 +151,7 @@ MiniLM embeds the beginning of each text (up to 256 tokens including special tok
 
 ## Privacy
 
-- MemPocket itself makes no network requests. However, whatever a tool returns goes to your MCP client, which normally sends it to its AI provider. That provider's privacy terms apply.
+- Only explicit model setup uses npm to download model dependencies. Memory text is not sent for embedding. Tool results go to your MCP client, which may send them to its AI provider.
 - `export_memories` returns only the file path to the chat, not the contents.
 - Deleted memories are overwritten in the database file (SQLite `secure_delete`). Backups, filesystem snapshots, exported files and chat histories are outside MemPocket's control, so delete those separately.
 - The database is **not encrypted**. New files are created readable only by your user account on macOS and Linux. Use disk encryption for sensitive data, and do not store passwords or keys.
@@ -156,7 +159,7 @@ MiniLM embeds the beginning of each text (up to 256 tokens including special tok
 
 ## Development
 
-To build the published 1.1.0 release from source, use the `v1.1.0` tag.
+To try setup from source after building, run `node dist/index.js --setup-semantic`. Set `TEST_SETUP=1` to include the real download and restart test. Set `TEST_MODEL_DIR` to an existing local MiniLM installation for the standalone inference test.
 
 ```bash
 npm install
@@ -170,6 +173,7 @@ npm test
 
 - [x] v0.1: core memory tools, local SQLite storage, JSON export and full erasure
 - [x] v1.1.0: offline semantic search with local embeddings and keyword fallback
+- [x] v1.1.1: one-command setup, model verification, automatic backfill and persistent settings
 - [ ] EU-hosted version with a dashboard for export and deletion
 - [ ] Memory verification: "is what my agent remembers still true?"
 
