@@ -18,6 +18,18 @@ npx -y mempocket@1.1.1
 
 This starts the server, which then waits silently for an MCP client on stdin. It is a quick way to check that it runs (press Ctrl+C to stop). In normal use your client starts it for you, as configured below.
 
+### Enable semantic search
+
+**Requires MemPocket 1.1.1 or later.** If `npm view mempocket version` still shows 1.1.0, use the [manual setup for 1.1.0](https://github.com/lgr-hs/mempocket/blob/cc6889c9329e55c2d322b5e8c9f295d4c64166c8c69faa90c5b46b886ac4f3cc/README.md#optional-free-local-semantic-search-110) instead.
+
+Stop your MCP clients and back up your database. If you use a custom `MEMPOCKET_DB`, set it in your terminal too. Run this once:
+
+```bash
+npx mempocket --setup-semantic
+```
+
+Setup downloads the local model, checks that “food” finds “I like pizza”, and indexes existing memories. Restart your MCP client with MemPocket 1.1.1 or later. Keep the setup flag out of your client configuration.
+
 ### Claude Desktop
 
 Open **Settings → Developer → Edit Config** and add:
@@ -134,7 +146,7 @@ By default, recall uses 80% keyword relevance and 20% recency (30-day half-life)
 Stop MCP clients and back up your database first. If your client uses a custom `MEMPOCKET_DB`, set the same variable in your terminal. Run once as the same OS user who runs the client:
 
 ```bash
-npx mempocket@latest --setup-semantic
+npx mempocket --setup-semantic
 ```
 
 Setup downloads the pinned MiniLM model and CPU runtime using npm, tests that “food” finds “I like pizza” in a temporary in-memory database, and indexes all profiles in the selected database. Only after success does it enable semantic search in `~/.mempocket/semantic.json`. Restart your client with MemPocket 1.1.1 or newer. Do not put the setup flag in the client configuration.
