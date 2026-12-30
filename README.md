@@ -1,5 +1,6 @@
 # MemPocket: memory for AI agents, privacy first
 
+[![npm downloads](https://img.shields.io/npm/dm/mempocket.svg)](https://www.npmjs.com/package/mempocket)
 [![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/lgr-hs/mempocket)
 
 **MemPocket** is an open-source [MCP](https://modelcontextprotocol.io) server that gives AI agents persistent memory across sessions and apps, stored in a SQLite file on your own computer.
