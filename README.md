@@ -152,11 +152,10 @@ npm test
 ## Roadmap
 
 - [x] v0.1: core memory tools, local SQLite storage, JSON export and full erasure
-- [ ] Semantic search with embeddings
+- [x] Offline semantic search with local embeddings: shipped in the [v1.1.0-rc.1 source build](https://github.com/lgr-hs/mempocket/pull/1), not yet on npm.
 - [ ] EU-hosted version with a dashboard for export and deletion
 - [ ] Memory verification: "is what my agent remembers still true?"
 
 ## License
 
 [MIT](LICENSE)
-
