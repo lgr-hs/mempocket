@@ -10,10 +10,10 @@ Your agent forgets everything between conversations. MemPocket fixes that: agent
 
 ## Install
 
-Requires [Node.js](https://nodejs.org) 22.12 or later.
+Requires [Node.js](https://nodejs.org) 22.12 or later. The examples below use [MemPocket 1.1.0 on npm](https://www.npmjs.com/package/mempocket/v/1.1.0). See the [GitHub release](https://github.com/lgr-hs/mempocket/releases/tag/v1.1.0) for release notes or the [official MCP Registry listing](https://registry.modelcontextprotocol.io/v0.1/servers/io.github.lgr-hs%2Fmempocket/versions/1.1.0) for client metadata.
 
 ```bash
-npx mempocket
+npx -y mempocket@1.1.0
 ```
 
 This starts the server, which then waits silently for an MCP client on stdin. It is a quick way to check that it runs (press Ctrl+C to stop). In normal use your client starts it for you, as configured below.
@@ -27,7 +27,7 @@ Open **Settings → Developer → Edit Config** and add:
   "mcpServers": {
     "mempocket": {
       "command": "npx",
-      "args": ["-y", "mempocket"]
+      "args": ["-y", "mempocket@1.1.0"]
     }
   }
 }
@@ -50,7 +50,7 @@ Memories are stored in `~/.mempocket/mempocket.db`. Set `MEMPOCKET_DB` to use an
   "mcpServers": {
     "mempocket": {
       "command": "npx",
-      "args": ["-y", "mempocket"],
+      "args": ["-y", "mempocket@1.1.0"],
       "env": { "MEMPOCKET_DB": "~/Documents/my-memories.db" }
     }
   }
@@ -129,21 +129,18 @@ Agents decide for themselves when to use tools. For consistent results, add some
 
 By default, recall uses 80% keyword relevance and 20% recency (30-day half-life). With MiniLM enabled, "food" can find "I like pizza". Cosine similarities of at least 0.30 add up to 75% of the remaining relevance gap. This initial threshold is not a confidence estimate. Missing vectors or inference errors fall back to keywords. Importance breaks ties.
 
-### Optional free local semantic search (1.1 release candidate)
+### Optional free local semantic search (1.1.0)
 
-For this unpublished build, use the source directory instead of npx mempocket. Back up your database with clients stopped before upgrading. The following Bash commands install the model separately from the MCP package. Installation requires internet; inference does not.
+Back up your database with clients stopped before upgrading. The following Bash commands install the model separately from the MCP package. Installation requires internet; inference does not.
 
 ```bash
-npm ci
-npm run build
 export MEMPOCKET_MODEL_DIR="$HOME/.mempocket/minilm"
 npm install --prefix "$MEMPOCKET_MODEL_DIR" --ignore-scripts --no-audit --no-fund @huggingface/tokenizers@0.3.0 onnxruntime-node@1.22.0 @xcidos/genesis-memory-model@0.1.0-alpha.1
 # Set MEMPOCKET_DB here if your client uses a custom database.
-node dist/index.js --backfill
-TEST_MODEL_DIR="$MEMPOCKET_MODEL_DIR" npm test
+npx -y mempocket@1.1.0 --backfill
 ```
 
-In your MCP client use command `node`, args containing the absolute path to the built `dist/index.js`, and env with the absolute MEMPOCKET_MODEL_DIR and your usual MEMPOCKET_DB. Use a trusted directory you control: Node loads executable dependencies from it. Restart the client. Remove MEMPOCKET_MODEL_DIR to disable inference. Existing vectors remain in the database until their memories are deleted. Run backfill again after saving with search disabled. It processes all profiles in that file, skips current vectors and preserves timestamps.
+In your MCP client use command `npx`, args `["-y", "mempocket@1.1.0"]`, and env with the absolute MEMPOCKET_MODEL_DIR and your usual MEMPOCKET_DB. Use a trusted directory you control: Node loads executable dependencies from it. Restart the client. Remove MEMPOCKET_MODEL_DIR to disable inference. Existing vectors remain in the database until their memories are deleted. Run backfill again after saving with search disabled. It processes all profiles in that file, skips current vectors and preserves timestamps.
 
 MiniLM embeds the beginning of each text (up to 256 tokens including special tokens), not tags. Keyword search still covers the full text and tags. Ranking scans the selected profile, so benchmark large stores before deployment. Vectors are sensitive derived data; they stay out of tool responses and JSON exports.
 
@@ -159,6 +156,8 @@ MiniLM embeds the beginning of each text (up to 256 tokens including special tok
 
 ## Development
 
+To build the published 1.1.0 release from source, use the `v1.1.0` tag.
+
 ```bash
 npm install
 npm run build
@@ -170,7 +169,7 @@ npm test
 ## Roadmap
 
 - [x] v0.1: core memory tools, local SQLite storage, JSON export and full erasure
-- [x] Offline semantic search with local embeddings: shipped in the [v1.1.0-rc.1 source build](https://github.com/lgr-hs/mempocket/pull/1), not yet on npm.
+- [x] v1.1.0: offline semantic search with local embeddings and keyword fallback
 - [ ] EU-hosted version with a dashboard for export and deletion
 - [ ] Memory verification: "is what my agent remembers still true?"
 
