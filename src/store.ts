@@ -154,7 +154,7 @@ export class MemoryStore {
   }
 
   async backfill() {
-    if (!this.model) throw new Error("Set MEMPOCKET_MODEL_DIR first");
+    if (!this.model) throw new Error("Run --setup-semantic or set MEMPOCKET_MODEL_DIR first");
     let indexed = 0, failed = 0, cursor = -1;
     const next = this.db.prepare(`SELECT id,text FROM memories WHERE id>?
       AND (embedding IS NULL OR embedding_model IS NOT ?) ORDER BY id LIMIT 64`);
